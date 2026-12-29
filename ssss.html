@@ -1,0 +1,828 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Blip - guess the song</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Poppins:ital,wght@0,400;0,500;0,600;1,800&display=swap" rel="stylesheet">
+<style>
+:root{--bg:#07080c;--panel:#12141b;--panel2:#181b24;--line:#262a36;--text:#f1f2f6;--mute:#8d92a3;--accent:#8b9dff;--ink:#0a0c18;--bad:#ff6b7d}
+body.light{--bg:#f5f6fa;--panel:#fff;--panel2:#eceef5;--line:#dcdfe9;--text:#171a24;--mute:#666b7d;--accent:#5266e8;--ink:#fff}
+*{box-sizing:border-box}
+body{margin:0;min-height:100vh;background:radial-gradient(ellipse 45% 90% at 50% 0,color-mix(in srgb,var(--accent) 11%,transparent),transparent 75%) var(--bg);color:var(--text);font:500 14px/1.5 Poppins,system-ui,sans-serif}
+.layout{display:grid;grid-template-columns:200px minmax(0,540px) 200px;justify-content:space-between;gap:28px;padding:24px 34px}
+main{grid-column:2;grid-row:1;text-align:center}
+#left{grid-column:1;grid-row:1;padding-top:40px}#right{grid-column:3;grid-row:1;padding-top:40px}
+h1{margin:0 0 14px;font:italic 800 46px Poppins,system-ui,sans-serif;letter-spacing:-2px;color:var(--accent)}
+.label{display:block;margin:18px 0 8px;font-size:10px;font-weight:600;letter-spacing:2px;text-transform:uppercase;color:var(--mute)}
+button,input,select{font:inherit;color:var(--text);background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:10px 14px;transition:transform .15s,background-color .2s,border-color .2s,box-shadow .2s}
+button{cursor:pointer;font-weight:600}
+button:hover:not(:disabled){border-color:var(--accent)}button:active:not(:disabled){transform:scale(.96)}
+input:focus,select:focus,button:focus-visible{outline:none;border-color:var(--accent)}
+aside select,aside button.wide{width:100%}
+input[type=text]{width:100%}
+button.primary{background:var(--accent);border-color:var(--accent);color:var(--ink)}
+.row{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-top:8px}.row>.grow{flex:1;min-width:140px}
+.mute{color:var(--mute);font-size:13px}
+#tabs{justify-content:center}#tabs button{border:0;background:none;color:var(--mute)}#tabs button.on{color:var(--text);background:var(--panel2)}
+#diffs{display:flex;flex-wrap:wrap;gap:6px;justify-content:center;margin-top:12px}
+#diffs button{border:0;border-radius:30px;padding:7px 13px;font-size:12px;color:hsl(var(--h) 80% 68%);background:hsl(var(--h) 60% 50% / .13)}
+#diffs button.on{background:hsl(var(--h) 75% 68%);color:#101018;box-shadow:0 0 22px hsl(var(--h) 75% 60% / .45)}
+body.light #diffs button:not(.on){color:hsl(var(--h) 70% 34%)}
+.panel{margin-top:14px;padding:14px;background:var(--panel);border:1px solid var(--line);border-radius:16px;text-align:left;animation:rise .35s both}
+.panel input,.panel select,.panel button{background-color:var(--panel2)}.panel button.primary{background:var(--accent)}
+.bar{position:relative;height:24px;margin:20px 0 26px;background:var(--panel2);border-radius:8px;overflow:hidden}
+.bar b{position:absolute;top:0;bottom:0;width:1px;background:var(--bg)}
+#unlocked,#head{position:absolute;left:0;top:0;bottom:0}
+#unlocked{background:color-mix(in srgb,var(--accent) 40%,transparent);min-width:4px;transition:width .4s cubic-bezier(.2,.9,.3,1.2)}
+#head{width:0;background:var(--accent)}
+.player{display:grid;grid-template-columns:1fr auto 1fr;align-items:center;gap:18px;margin-bottom:24px}
+#play{grid-column:2;position:relative;width:120px;height:120px;border-radius:50%;padding:0 0 0 6px;font-size:38px;box-shadow:0 0 40px color-mix(in srgb,var(--accent) 35%,transparent)}
+#play:hover{transform:scale(1.05)}
+#play.playing::after{content:"";position:absolute;inset:-1px;border-radius:50%;border:3px solid var(--accent);animation:ripple .9s ease-out infinite}
+#length{justify-self:start;font:600 18px ui-monospace,monospace;color:var(--accent)}
+.answer{display:flex;gap:8px}.answer input{flex:1;min-width:0;padding:12px 16px}
+#suggestions{max-height:330px;overflow-y:auto;text-align:left}
+#suggestions button{display:flex;gap:10px;align-items:center}
+#suggestions img{width:40px;height:40px;border-radius:8px}
+#suggestions span{min-width:0}#suggestions strong,#suggestions small{display:block}#suggestions small{color:var(--mute)}
+#suggestions button.active{border-color:var(--accent);background:var(--panel2)}
+#suggestions .mute{padding:8px 4px}
+.list button{display:block;width:100%;text-align:left;margin-top:4px;font-weight:500;animation:slide .25s both}
+.chip{border:1px solid var(--line);border-radius:20px;padding:4px 11px;font-size:13px;animation:slide .25s both}.chip button{border:0;background:none;padding:0 0 0 6px}
+.log div{font-size:13px;color:var(--bad);margin-top:5px;animation:slide .25s both}
+.scoreline{display:flex;justify-content:center;gap:14px;margin-top:14px;color:var(--mute)}
+#score{display:inline-block}#score.bump{animation:pop .5s}
+#guessAfter{display:grid;grid-template-columns:repeat(3,1fr);gap:6px}
+#guessAfter span{text-align:center;padding:7px 0;border-radius:10px;font-size:11px;background:var(--panel);color:var(--mute);transition:all .3s}
+#guessAfter span.used{color:var(--accent)}#guessAfter span.on{background:var(--accent);color:var(--ink);animation:pop .4s}
+.switch{display:flex;justify-content:space-between;align-items:center;background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:10px 14px}
+input[type=checkbox],input[type=range]{accent-color:var(--accent)}input[type=range]{width:100%;padding:0;border:0;background:none}
+#status{margin-top:12px;color:var(--mute);animation:rise .3s both}
+#reveal{padding:16px;background:var(--panel);border-radius:16px}#reveal .row{justify-content:center}
+.reveal{display:flex;gap:14px;align-items:center;justify-content:center;text-align:left}
+.reveal img{width:96px;height:96px;border-radius:12px;animation:flip .7s both}.reveal img:not([src]){visibility:hidden}
+details{margin-top:32px;text-align:left;color:var(--mute);font-size:13px}summary{cursor:pointer;text-align:center}
+a{color:var(--accent)}
+.shake{animation:shake .45s}
+.confetti{position:fixed;top:-12px;width:9px;height:14px;pointer-events:none;z-index:9;animation:fall linear forwards}
+@keyframes rise{from{opacity:0;transform:translateY(12px)}}
+@keyframes slide{from{opacity:0;transform:translateX(-10px)}}
+@keyframes pop{50%{transform:scale(1.15)}}
+@keyframes ripple{to{transform:scale(1.35);opacity:0}}
+@keyframes shake{20%,60%{transform:translateX(-10px)}40%,80%{transform:translateX(10px)}}
+@keyframes flip{from{transform:rotateY(180deg) scale(.5);opacity:0}}
+@keyframes fall{to{transform:translate(var(--x),105vh) rotate(720deg)}}
+@media (max-width:980px){.layout{display:flex;flex-direction:column;max-width:580px;margin:auto;padding:16px;gap:0}main{order:-1}#left,#right{padding-top:0}}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}.confetti{display:none}}
+[hidden]{display:none!important}
+</style>
+</head>
+<body>
+<div class="layout">
+<aside id="left">
+  <div id="classicOpts">
+    <span class="label">Genre</span><select id="genre" aria-label="Genre"></select>
+    <span class="label">Era</span><select id="era" aria-label="Era"></select>
+  </div>
+  <div id="ruleRow">
+    <span class="label">Mode</span>
+    <select id="rule" aria-label="Game mode">
+      <option value="endless">Endless</option>
+      <option value="lives">Survival (3 lives)</option>
+      <option value="blitz">Blitz (90s)</option>
+      <option value="sudden">Sudden death</option>
+    </select>
+  </div>
+  <span class="label">Round</span><button id="reroll" class="wide">↻ Reroll song</button>
+</aside>
+
+<main>
+  <h1>blip</h1>
+  <div class="row" id="tabs">
+    <button data-tab="classic" class="on">Classic</button>
+    <button data-tab="custom">Custom artists</button>
+    <button data-tab="friend">Play with friend</button>
+  </div>
+  <select id="difficulty" hidden></select>
+  <div id="diffs"></div>
+
+  <div id="friendOpts" class="panel" hidden>
+    <div class="row" style="margin:0">
+      <input id="nick" class="grow" type="text" maxlength="16" placeholder="Your name">
+      <button id="host" class="primary">Create room</button>
+    </div>
+    <div class="row">
+      <input id="code" class="grow" type="text" maxlength="6" placeholder="Room code">
+      <button id="join">Join</button>
+    </div>
+    <div class="row">
+      <select id="duel" class="grow" aria-label="Match mode">
+        <option value="race">Race: first correct answer scores</option>
+        <option value="sniper">Sniper: shortest clip scores</option>
+        <option value="sudden">Sudden death: 0.5s, one guess</option>
+        <option value="lives">Survival: 3 lives each</option>
+        <option value="blitz">Blitz: most points in 90s</option>
+      </select>
+      <label class="mute" id="targetBox">First to <select id="target"><option>3</option><option selected>5</option><option>10</option></select></label>
+    </div>
+    <p class="mute" style="margin:8px 0 0">Add artists below (each player can add their own). With none, the host's genre and era are used.</p>
+    <div id="lobby" class="mute"></div>
+    <div class="row"><button id="start" class="primary grow" hidden>Start match</button></div>
+  </div>
+
+  <div id="customOpts" class="panel" hidden>
+    <div class="row" style="margin:0">
+      <input id="artistQuery" class="grow" type="text" placeholder="Search an artist">
+      <button id="artistSearch">Find</button>
+    </div>
+    <div id="artistResults" class="list"></div>
+    <div id="chips" class="row"></div>
+    <div class="row">
+      <select id="pool" class="grow" aria-label="Which songs">
+        <option value="all">All songs</option>
+        <option value="popular">Popular songs</option>
+        <option value="normal">Normal songs</option>
+        <option value="niche">Niche songs</option>
+      </select>
+    </div>
+  </div>
+
+  <div id="status" role="status" hidden></div>
+
+  <section id="game">
+    <div class="scoreline"><strong id="score"></strong><span id="timer"></span></div>
+    <div class="bar" aria-hidden="true"><div id="unlocked"></div><div id="head"></div>
+      <b style="left:.67%"></b><b style="left:3.33%"></b><b style="left:13.33%"></b><b style="left:53.33%"></b></div>
+    <div class="player"><button id="play" class="primary" aria-label="Play clip">▶</button><span id="length">0.1s</span></div>
+    <div id="answerBox">
+      <div class="answer">
+        <input id="guess" type="text" placeholder="Name that track" autocomplete="off">
+        <button id="submit" class="primary">Guess</button>
+        <button id="skip">⏭ Skip</button>
+      </div>
+      <div id="suggestions" class="list"></div>
+    </div>
+    <div id="log" class="log"></div>
+    <div id="reveal" hidden></div>
+  </section>
+
+  <details>
+    <summary>How to play</summary>
+    <p>Press play, then pick the song from the suggestions. Each wrong guess or skip makes the clip longer. Replay as often as you like.</p>
+    <p>Against a friend, the host picks the mode and both players hear the same song. Both can add artists. With no artists, the host's genre and era are used.</p>
+    <p>Music previews and data from <a href="https://music.apple.com" target="_blank" rel="noopener">Apple Music</a>. A preview is a 30-second cut, so it often does not start at the song's intro.</p>
+  </details>
+</main>
+
+<aside id="right">
+  <div id="langBox"><span class="label">Language</span><select id="language" aria-label="Song language"></select></div>
+  <span class="label">Search</span><label class="switch">Easy search <input id="easy" type="checkbox"></label>
+  <span class="label">Guess after</span><div id="guessAfter"></div>
+  <span class="label">Volume</span><input id="volume" type="range" min="0" max="1" step="0.05" aria-label="Volume">
+  <span class="label">Theme</span><button id="theme" class="wide">◐ Light / dark</button>
+</aside>
+</div>
+
+<script src="https://cdn.jsdelivr.net/npm/peerjs@1.5.4/dist/peerjs.min.js"></script>
+<script>
+"use strict";
+const $ = id => document.getElementById(id);
+const LENGTHS = [0.1, 0.5, 2, 8, 15];
+const esc = s => String(s).replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const norm = s => String(s).toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "")
+  .replace(/\(.*?\)|\[.*?\]/g, "").replace(/ - .*$/, "").replace(/\b(feat|ft)\b.*$/, "").replace(/[^\p{L}\p{N}]/gu, "");
+const load = (k, d) => { try { return JSON.parse(localStorage.getItem("blip_" + k)) ?? d; } catch { return d; } };
+const save = (k, v) => { try { localStorage.setItem("blip_" + k, JSON.stringify(v)); } catch {} };
+const shuffle = a => { for (let i = a.length - 1; i > 0; i--) { const j = Math.random() * (i + 1) | 0; [a[i], a[j]] = [a[j], a[i]]; } return a; };
+
+let tab = "classic";
+let artists = load("apple_artists", []);
+let pool = [];      // songs that can come up
+let queue = [];
+let round = null;   // { track, step, done, started }
+let run = null;     // { rule, score, lives, ends }
+let net = null;     // friend game state
+let timerId = null;
+let gen = 0;        // goes up whenever settings change, so old loads are ignored
+
+/* ---------- Apple's iTunes Search API (JSONP, so no server or API key is needed) ---------- */
+const STORE = "IN"; // Apple store country. Both players use the same one.
+const cache = new Map(), known = new Map(); // answers we already have, so we ask Apple less often
+let jsonpCount = 0;
+function itunes(path, params) {
+  const url = "https://itunes.apple.com/" + path + "?" + new URLSearchParams({ country: STORE, ...params });
+  if (cache.has(url)) return Promise.resolve(cache.get(url));
+  return new Promise((resolve, reject) => {
+    const name = "it" + Date.now() + "_" + jsonpCount++;
+    const el = document.createElement("script");
+    const done = () => { clearTimeout(t); el.remove(); window[name] = () => {}; };
+    const fail = msg => { done(); reject(new Error(msg)); };
+    const t = setTimeout(() => fail("Apple did not answer. Check your internet and try again."), 10000);
+    window[name] = data => { done(); cache.set(url, data.results || []); resolve(data.results || []); };
+    el.onerror = () => fail("Could not reach Apple. If you searched a lot just now, wait a minute and try again.");
+    el.src = url + "&callback=" + name;
+    document.head.appendChild(el);
+  });
+}
+const slim = t => ({ id: t.trackId, title: t.trackName, artist: t.artistName, year: +String(t.releaseDate || "").slice(0, 4), pos: 0 });
+const usable = list => {
+  const seen = new Set();
+  return list.filter(t => t && t.kind === "song" && t.previewUrl).map(raw => {
+    known.set(raw.trackId, raw);
+    return slim(raw);
+  }).filter(t => {
+    const k = norm(t.title) + "|" + norm(t.artist);
+    return seen.has(k) || /karaoke|tribute|instrumental|lofi|lo-fi|slowed|reverb/i.test(t.title + t.artist) ? false : seen.add(k);
+  });
+};
+async function getTrack(id) {
+  if (known.has(id)) return known.get(id);
+  const found = (await itunes("lookup", { id })).find(t => t.trackId === id);
+  if (!found) throw new Error("That song is not available in this store.");
+  known.set(id, found);
+  return found;
+}
+// songs by one artist, in Apple's own order (roughly most popular first)
+async function songsBy(name) {
+  const res = await itunes("search", { term: name, media: "music", entity: "song", attribute: "artistTerm", limit: 50 });
+  return usable(res).map((t, i) => ({ ...t, pos: i }));
+}
+
+/* ---------- Building the song pool ---------- */
+const GENRES = ["All", "Pop", "Hip-Hop", "Rock", "R&B", "Country", "K-Pop", "Indie", "Electronic", "Bollywood", "Punjabi"];
+const ERAS = ["Any era", "80s", "90s", "2000s", "2010s", "2020s"];
+const LANGS = ["International", "Hindi", "German", "French", "Spanish", "Brazilian", "Indonesian", "Dutch", "Danish", "Italian", "Polish", "Turkish"];
+const DIFFS = ["Any difficulty", "Easy", "Medium", "Hard", "Expert", "Impossible"];
+for (const [id, list] of [["genre", GENRES], ["era", ERAS], ["language", LANGS], ["difficulty", DIFFS]])
+  $(id).innerHTML = list.map(x => `<option>${esc(x)}</option>`).join("");
+
+const list = text => text.split(",");
+const BY_GENRE = {
+  All: list("The Weeknd,Taylor Swift,Arijit Singh,Ed Sheeran,Drake,Billie Eilish,Coldplay,Dua Lipa,Bruno Mars,BTS,Eminem,Pritam,Imagine Dragons,Rihanna"),
+  Pop: list("Taylor Swift,Ed Sheeran,Dua Lipa,Ariana Grande,Harry Styles,Olivia Rodrigo,Justin Bieber,Katy Perry,Sabrina Carpenter,Michael Jackson"),
+  "Hip-Hop": list("Drake,Eminem,Kendrick Lamar,Travis Scott,Kanye West,Post Malone,J. Cole,DIVINE,50 Cent,Nicki Minaj"),
+  Rock: list("Queen,Coldplay,Linkin Park,Nirvana,Arctic Monkeys,Green Day,AC/DC,Imagine Dragons,The Beatles,Red Hot Chili Peppers"),
+  "R&B": list("The Weeknd,SZA,Frank Ocean,Beyonce,Usher,Rihanna,Chris Brown,Alicia Keys"),
+  Country: list("Luke Combs,Morgan Wallen,Carrie Underwood,Johnny Cash,Dolly Parton,Chris Stapleton,Kenny Chesney"),
+  "K-Pop": list("BTS,BLACKPINK,TWICE,Stray Kids,NewJeans,SEVENTEEN,EXO,IVE"),
+  Indie: list("Arctic Monkeys,Tame Impala,The Neighbourhood,Cigarettes After Sex,The Local Train,Prateek Kuhad,Lana Del Rey,Anuv Jain"),
+  Electronic: list("Avicii,Calvin Harris,David Guetta,Marshmello,Martin Garrix,Daft Punk,The Chainsmokers,Alan Walker"),
+  Bollywood: list("Arijit Singh,Pritam,Shreya Ghoshal,A.R. Rahman,KK,Sonu Nigam,Atif Aslam,Vishal-Shekhar,Jubin Nautiyal"),
+  Punjabi: list("Diljit Dosanjh,AP Dhillon,Sidhu Moose Wala,Karan Aujla,Guru Randhawa,Shubh,Harrdy Sandhu,B Praak"),
+};
+const BY_LANG = {
+  Hindi: BY_GENRE.Bollywood,
+  German: list("Apache 207,Nena,Rammstein,AnnenMayKantereit,Mark Forster,Peter Fox"),
+  French: list("Stromae,Aya Nakamura,Indila,GIMS,Angele,Edith Piaf"),
+  Spanish: list("Bad Bunny,Shakira,J Balvin,Karol G,Enrique Iglesias,Rosalia"),
+  Brazilian: list("Anitta,Marilia Mendonca,Alok,Jorge & Mateus,Tim Maia"),
+  Indonesian: list("Raisa,Tulus,Dewa 19,Sheila On 7,Mahalini"),
+  Dutch: list("Snelle,Marco Borsato,Andre Hazes,Suzan & Freek"),
+  Danish: list("Lukas Graham,MO,Volbeat,Tobias Rahim"),
+  Italian: list("Maneskin,Eros Ramazzotti,Laura Pausini,Mahmood,Ultimo"),
+  Polish: list("Dawid Podsiadlo,sanah,Taco Hemingway,Daria Zawialow"),
+  Turkish: list("Tarkan,Sezen Aksu,Mabel Matiz,Semicenk"),
+};
+const OLDIES = {
+  "80s": list("Michael Jackson,Madonna,Queen,A-ha,Whitney Houston,Bon Jovi,Toto,Cyndi Lauper"),
+  "90s": list("Nirvana,Backstreet Boys,Britney Spears,Oasis,Spice Girls,Mariah Carey,Kumar Sanu,Udit Narayan"),
+};
+const YEARS = { "80s": [1980, 1989], "90s": [1990, 1999], "2000s": [2000, 2009], "2010s": [2010, 2019], "2020s": [2020, 2099] };
+
+async function classicPool() {
+  const g = $("genre").value, e = $("era").value, l = $("language").value;
+  const names = l !== "International" ? BY_LANG[l] : g === "All" && OLDIES[e] ? OLDIES[e] : BY_GENRE[g];
+  // a few artists at a time, because Apple limits how often we can ask
+  const picks = shuffle([...names]).slice(0, 5);
+  const results = await Promise.allSettled(picks.map(songsBy));
+  if (results.every(r => r.status === "rejected")) throw results[0].reason;
+  let songs = results.flatMap(r => r.status === "fulfilled" ? r.value : []);
+  // release dates can be those of a re-release, so eras are approximate
+  if (YEARS[e]) songs = songs.filter(t => t.year >= YEARS[e][0] && t.year <= YEARS[e][1]);
+  const d = $("difficulty").selectedIndex; // harder = further down an artist's list
+  if (!d) return songs.filter(t => t.pos < 30);
+  const [from, to] = [[0, 5], [5, 10], [10, 18], [18, 30], [30, 99]][d - 1];
+  return songs.filter(t => t.pos >= from && t.pos < to);
+}
+
+async function artistPool(list, which) {
+  const groups = await Promise.all(list.map(async a => {
+    const res = await itunes("lookup", { id: a.id, entity: "song", limit: 200 });
+    const songs = usable(res);
+    const top = Math.min(15, Math.ceil(songs.length / 3)), mid = Math.min(50, Math.ceil(songs.length * 2 / 3));
+    if (which === "popular") return songs.slice(0, top);
+    if (which === "normal") return songs.slice(top, mid);
+    if (which === "niche") return songs.slice(mid);
+    return songs;
+  }));
+  // take turns between artists so one big artist does not take over
+  const mixed = [];
+  groups.forEach(shuffle);
+  for (let i = 0; groups.some(g => i < g.length); i++) for (const g of groups) if (g[i]) mixed.push(g[i]);
+  return mixed;
+}
+
+/* ---------- Audio ---------- */
+let ctx, gain, buffer, source, fallback, stopTimer;
+function unlockAudio() {
+  if (!ctx) { ctx = new (window.AudioContext || window.webkitAudioContext)(); gain = ctx.createGain(); gain.connect(ctx.destination); }
+  ctx.resume();
+  gain.gain.value = +$("volume").value;
+}
+async function loadClip(id) {
+  const t = await getTrack(id);
+  if (!t.previewUrl) throw new Error("That song has no preview. Press play to try another.");
+  const mine = gen;
+  let decoded = null;
+  try {
+    const abort = new AbortController(), timer = setTimeout(() => abort.abort(), 8000);
+    const bytes = await (await fetch(t.previewUrl, { signal: abort.signal })).arrayBuffer();
+    clearTimeout(timer);
+    decoded = await ctx.decodeAudioData(bytes);
+  } catch {}
+  if (mine !== gen) return t;
+  stopClip(); buffer = decoded;
+  fallback = decoded ? null : new Audio(t.previewUrl); // less exact timing, but still plays
+  return t;
+}
+let animTimer;
+function animatePlaying(seconds) { // very short clips still get a visible pulse
+  clearTimeout(animTimer); $("play").classList.add("playing");
+  const head = $("head"), ms = Math.max(seconds, 0.45) * 1000;
+  head.getAnimations().forEach(x => x.cancel());
+  head.animate([{ width: "0%" }, { width: Math.min(seconds / 15, 1) * 100 + "%" }], { duration: ms });
+  animTimer = setTimeout(() => $("play").classList.remove("playing"), ms);
+}
+function stopClip() {
+  clearTimeout(stopTimer); clearTimeout(animTimer); $("play").classList.remove("playing");
+  $("head").getAnimations().forEach(x => x.cancel());
+  try { source && source.stop(); } catch {}
+  if (fallback) fallback.pause();
+}
+function playClip(seconds) {
+  unlockAudio(); stopClip(); animatePlaying(seconds);
+  if (buffer) {
+    // skip silence at the start so a 0.1s clip is never empty
+    const data = buffer.getChannelData(0);
+    let i = 0; while (i < data.length && Math.abs(data[i]) < 0.02) i++;
+    const offset = i < data.length ? i / buffer.sampleRate : 0;
+    source = ctx.createBufferSource(); source.buffer = buffer; source.connect(gain);
+    source.start(0, offset, seconds);
+  } else if (fallback) {
+    fallback.volume = +$("volume").value; fallback.currentTime = 0; fallback.play();
+    stopTimer = setTimeout(() => fallback.pause(), seconds * 1000);
+  }
+}
+
+/* ---------- Effects ---------- */
+function replay(el, cls) { el.classList.remove(cls); void el.offsetWidth; el.classList.add(cls); }
+function confetti() {
+  for (let i = 0; i < 70; i++) {
+    const c = document.createElement("span"); c.className = "confetti";
+    c.style.cssText = `left:${Math.random() * 100}vw;background:hsl(${Math.random() * 360} 90% 62%);animation-duration:${1.4 + Math.random() * 1.6}s;--x:${Math.random() * 160 - 80}px`;
+    document.body.appendChild(c); setTimeout(() => c.remove(), 3100);
+  }
+}
+
+/* ---------- Screen helpers ---------- */
+function status(msg) { $("status").textContent = msg || ""; $("status").hidden = !msg; }
+function isSudden() {
+  if (tab === "friend") return (net && net.playing ? net.mode : $("duel").value) === "sudden";
+  return (run ? run.rule : $("rule").value) === "sudden";
+}
+function showSteps() {
+  const sudden = isSudden();
+  const list = sudden ? [0.5] : LENGTHS, step = round ? round.step : 0;
+  $("guessAfter").innerHTML = list.map((x, i) => `<span class="${i === step ? "on" : i < step ? "used" : ""}">${x}s</span>`).join("");
+  $("unlocked").style.width = list[step] / 15 * 100 + "%";
+  $("length").textContent = list[step] + "s";
+}
+function resetBoard() { // back to the empty player, ready for new settings
+  if (net && net.playing) return;
+  gen++; loading = starting = false;
+  clearInterval(timerId); stopClip(); round = null; run = null; queue = []; pool = [];
+  $("answerBox").hidden = false; $("reveal").hidden = true;
+  for (const id of ["log", "suggestions", "score", "timer"]) $(id).innerHTML = "";
+  $("guess").value = ""; status(""); showSteps();
+}
+function showScore() {
+  if (net && net.playing) {
+    const mine = net.role === "host" ? 0 : 1;
+    const show = i => net.mode === "lives" ? "♥".repeat(Math.max(net.lives[i], 0)) || "0" : net.scores[i];
+    $("score").textContent = `${net.me} ${show(mine)}  :  ${show(1 - mine)} ${net.them}`;
+  } else if (run.rule === "endless") $("score").textContent = `Streak ${load("streak", 0)} · Best ${load("best", 0)}`;
+  else if (run.rule === "lives") $("score").textContent = `Score ${run.score} · ${"♥".repeat(Math.max(run.lives, 0))}`;
+  else $("score").textContent = `Score ${run.score}`;
+}
+function freshRound(track) {
+  round = { track, step: 0, done: false, started: performance.now() };
+  $("answerBox").hidden = false; $("reveal").hidden = true;
+  $("log").innerHTML = ""; matches = []; picked = null; $("guess").value = ""; $("suggestions").innerHTML = "";
+  $("reroll").disabled = !!(net && net.playing);
+  showSteps(); showScore();
+}
+
+/* ---------- Solo play ---------- */
+let loading = false, starting = false;
+async function nextRound() {
+  if (loading) return;
+  loading = true; status("Loading song...");
+  const mine = gen;
+  try {
+    if (!queue.length) queue = shuffle([...pool]);
+    const track = queue.pop();
+    await loadClip(track.id);
+    if (mine !== gen) return;
+    freshRound(track); status("");
+  } catch (e) { if (mine === gen) status(e.message); }
+  if (mine === gen) loading = false;
+}
+async function startSolo(challengeId) {
+  unlockAudio(); clearInterval(timerId); $("timer").textContent = "";
+  run = { rule: challengeId ? "endless" : $("rule").value, score: 0, lives: 3 };
+  status("Finding songs on Apple Music...");
+  const mine = ++gen; loading = false;
+  try {
+    if (tab === "custom" && !artists.length) throw new Error("Add at least one artist first.");
+    pool = tab === "custom" ? await artistPool(artists, $("pool").value) : await classicPool();
+    if (!pool.length) throw new Error("No songs matched. Try different filters.");
+    queue = shuffle([...pool]);
+    if (challengeId) {
+      const t = slim(await getTrack(challengeId));
+      pool.push(t); queue.push(t);
+    }
+  } catch (e) { if (mine === gen) status(e.message); return; }
+  if (mine !== gen) return;
+  await nextRound();
+  if (mine !== gen || !round) return;
+  if (run.rule === "blitz") {
+    run.ends = Date.now() + 90000;
+    timerId = setInterval(() => {
+      const left = Math.ceil((run.ends - Date.now()) / 1000);
+      $("timer").textContent = Math.max(left, 0) + "s";
+      if (left <= 0) { clearInterval(timerId); round.done = true; stopClip(); $("answerBox").hidden = true; status(`Time! You got ${run.score}.`); }
+    }, 250);
+  }
+}
+function finishSolo(won) {
+  round.done = true; stopClip();
+  if (won) { run.score++; confetti(); replay($("score"), "bump"); } else run.lives--;
+  if (run.rule === "endless") {
+    const s = won ? load("streak", 0) + 1 : 0;
+    save("streak", s); save("best", Math.max(s, load("best", 0)));
+  }
+  if (run.rule === "sudden" && !won) run.over = true;
+  if (run.rule === "lives" && run.lives <= 0) run.over = true;
+  showScore();
+  if (run.rule === "blitz") { status((won ? "Got it: " : "It was: ") + round.track.title); return nextRound(); }
+  showReveal(won ? "You got it!" : "Not this time.", run.over ? "Play again" : "Next song", () => run.over ? startSolo() : nextRound());
+}
+async function showReveal(heading, buttonText, onNext) {
+  $("answerBox").hidden = true;
+  const track = round.track, box = $("reveal");
+  box.hidden = false;
+  box.innerHTML = `<h3>${esc(heading)}</h3><div class="reveal"><img alt=""><div><strong>${esc(track.title)}</strong><br>${esc(track.artist)}<br>
+    <a target="_blank" rel="noopener" href="${esc(known.get(track.id)?.trackViewUrl || "https://music.apple.com")}">Listen on Apple Music</a></div></div>
+    <div class="row">${onNext ? `<button class="primary" id="next">${esc(buttonText)}</button>` : ""}<button id="full">Hear preview</button><button id="share">Challenge a friend</button></div>`;
+  if (onNext) $("next").onclick = () => { status(""); onNext(); };
+  $("full").onclick = () => playClip(30);
+  $("share").onclick = () => {
+    const url = location.origin + location.pathname + "?song=" + Number(track.id);
+    navigator.clipboard.writeText(url).then(() => status("Challenge link copied."), () => status(url));
+  };
+  try { const t = await getTrack(track.id); box.querySelector("img").src = t.artworkUrl100.replace("100x100", "300x300"); } catch {}
+}
+
+/* ---------- Guessing ---------- */
+let searchTimer, picked = null, matches = [], active = 0;
+// lower case, no accents or punctuation, but keep every word (including featured artists)
+const plain = x => String(x).toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/[^\p{L}\p{N}]+/gu, " ").trim();
+function rank(list, words) { // best matches first: most words found, title counting double
+  const seen = new Set();
+  return list.map((t, i) => {
+    const title = plain(t.title), artist = plain(t.artist), album = plain(known.get(t.id)?.collectionName || "");
+    let hit = 0, score = 0;
+    for (const w of words) {
+      const inTitle = title.includes(w), other = artist.includes(w) || album.includes(w);
+      if (inTitle || other) { hit++; score += inTitle ? 2 : 1; }
+    }
+    if (title === words.join(" ")) score += 3;
+    return { t, i, hit, score };
+  }).filter(x => x.hit && !seen.has(x.t.id) && seen.add(x.t.id))
+    .sort((x, y) => y.hit - x.hit || y.score - x.score || x.i - y.i).map(x => x.t);
+}
+function drawSuggestions(note) {
+  const box = $("suggestions");
+  box.innerHTML = "";
+  matches.forEach((t, i) => {
+    const b = document.createElement("button");
+    b.type = "button"; b.className = i === active ? "active" : "";
+    const art = known.get(t.id)?.artworkUrl60;
+    b.innerHTML = `${art ? `<img src="${esc(art)}" alt="">` : ""}<span><strong>${esc(t.title)}</strong><small>${esc(t.artist)}</small></span>`;
+    b.onclick = () => choose(t);
+    box.appendChild(b);
+  });
+  if (note) { const d = document.createElement("div"); d.className = "mute"; d.textContent = note; box.appendChild(d); }
+}
+function choose(t) {
+  clearTimeout(searchTimer);
+  picked = t; matches = []; $("guess").value = `${t.title} - ${t.artist}`; $("suggestions").innerHTML = ""; $("guess").focus();
+}
+$("guess").oninput = () => {
+  picked = null; active = 0; clearTimeout(searchTimer);
+  const q = $("guess").value.trim(), words = plain(q).split(" ").filter(Boolean);
+  if (q.length < 2 || !words.length) { matches = []; return drawSuggestions(); }
+  const easy = $("easy").checked;
+  const local = easy ? pool : [...pool, ...[...known.values()].map(slim)];
+  let found = [];
+  const show = note => {
+    if ($("guess").value.trim() !== q || picked) return;
+    matches = rank([...found, ...local], words).slice(0, 10);
+    active = Math.min(active, Math.max(matches.length - 1, 0));
+    drawSuggestions(note ?? (matches.length ? "" : "No match. Try just the song title."));
+  };
+  if (easy) return show();
+  show("Searching..."); // songs we already have appear at once
+  searchTimer = setTimeout(async () => {
+    const ask = term => itunes("search", { term, media: "music", entity: "song", limit: 50 }).then(usable);
+    try {
+      found = await ask(q);
+      // "song + artist" can find nothing when the song is filed under another artist, so try the first word alone
+      const complete = found.filter(t => words.every(w => plain(t.title + " " + t.artist).includes(w)));
+      if (words.length > 1 && complete.length < 3) { show("Searching..."); found = [...found, ...await ask(words[0])]; }
+      show();
+    } catch { show("Apple is not answering searches right now. Wait a minute and try again."); }
+  }, 450);
+};
+$("guess").onkeydown = e => {
+  if ((e.key === "ArrowDown" || e.key === "ArrowUp") && matches.length) {
+    e.preventDefault();
+    active = (active + (e.key === "ArrowDown" ? 1 : -1) + matches.length) % matches.length;
+    drawSuggestions();
+    $("suggestions").children[active].scrollIntoView({ block: "nearest" });
+  } else if (e.key === "Enter") {
+    if (picked) $("submit").click();
+    else if (matches[active]) choose(matches[active]);
+  } else if (e.key === "Escape") { matches = []; drawSuggestions(); }
+};
+// same title, and at least one artist in common
+const artistNames = x => String(x).split(/,|&| feat\.? | ft\.? | x /i).map(plain).filter(Boolean);
+const sameSong = (a, b) => a.id === b.id || (norm(a.title) === norm(b.title) && artistNames(a.artist).some(n => artistNames(b.artist).includes(n)));
+
+function miss(text) {
+  replay($("game"), "shake");
+  const d = document.createElement("div"); d.textContent = text; $("log").appendChild(d);
+  const max = isSudden() ? 0 : LENGTHS.length - 1;
+  if (round.step < max) { round.step++; showSteps(); playClip(LENGTHS[round.step]); }
+  else if (net && net.playing) { round.done = true; stopClip(); $("answerBox").hidden = true; status("Out of guesses. Waiting for your friend..."); report(false); }
+  else finishSolo(false);
+}
+$("submit").onclick = () => {
+  if (!round || round.done) return;
+  if (!picked) return status("Pick a song from the suggestions.");
+  status("");
+  const right = sameSong(picked, round.track);
+  const label = "✗ " + $("guess").value;
+  picked = null; $("guess").value = "";
+  if (!right) return miss(label);
+  if (net && net.playing) { round.done = true; stopClip(); $("answerBox").hidden = true; status("Correct! Checking who was faster..."); report(true); }
+  else finishSolo(true);
+};
+$("skip").onclick = () => { if (round && !round.done) miss("Skipped"); };
+$("reroll").onclick = () => { if (round && !round.done) nextRound(); };
+const clipLength = () => isSudden() ? 0.5 : LENGTHS[round.step];
+$("play").onclick = async () => {
+  if (round) return playClip(clipLength());
+  if (tab === "friend") return status("Create or join a room, then start the match.");
+  if (starting || loading) return;
+  starting = true;
+  unlockAudio();
+  const id = challenge; challenge = 0;
+  if (id) history.replaceState(null, "", location.pathname);
+  await startSolo(id);
+  starting = false;
+  if (round) playClip(clipLength());
+};
+
+/* ---------- Play with a friend (PeerJS connects the two browsers) ---------- */
+const PREFIX = "blip-game-";
+const send = msg => net && net.conn && net.conn.open && net.conn.send(msg);
+const myName = () => $("nick").value.trim() || "Player";
+const cleanArtists = a => (Array.isArray(a) ? a : []).slice(0, 10).filter(x => Number.isInteger(x?.id)).map(x => ({ id: x.id, name: String(x.name).slice(0, 60) }));
+
+function lockSettings(locked) { for (const id of ["duel", "pool", "target"]) $(id).disabled = locked; }
+function sendSettings() { if (net && net.role === "host") send({ type: "settings", duel: $("duel").value, pool: $("pool").value, target: $("target").value }); }
+function showLobby() {
+  const theirs = net.theirs.length ? ` Their artists: ${net.theirs.map(a => a.name).join(", ")}.` : "";
+  $("lobby").textContent = `Connected with ${net.them}.${theirs}` + (net.role === "host" ? "" : " The host picks the mode and starts.");
+}
+function matchClock(left) { // countdown for blitz
+  clearInterval(timerId);
+  const ends = Date.now() + left;
+  const tick = () => { const s = Math.ceil((ends - Date.now()) / 1000); $("timer").textContent = s > 0 ? s + "s" : "Last round"; };
+  tick(); timerId = setInterval(tick, 250);
+}
+function leaveRoom() { lockSettings(false); if (net) { net.peer.destroy(); net = null; } $("lobby").textContent = ""; $("start").hidden = tab === "friend"; }
+function openRoom(role, code) {
+  if (!window.Peer) return status("The multiplayer library did not load. Refresh the page.");
+  unlockAudio(); leaveRoom(); clearInterval(timerId); resetBoard();
+  const peer = role === "host" ? new Peer(PREFIX + code) : new Peer();
+  net = { peer, role, me: myName(), them: "Friend", theirs: [], scores: [0, 0], lives: [3, 3], mode: "race", playing: false, n: 0 };
+  lockSettings(role === "guest");
+  peer.on("error", e => status("Connection problem: " + e.type + ". Try a new room."));
+  if (role === "host") {
+    $("lobby").textContent = `Room code: ${code}. Send it to your friend and wait.`;
+    peer.on("connection", c => { if (net.conn) return c.close(); wire(c); });
+  } else {
+    $("lobby").textContent = "Joining...";
+    peer.on("open", () => wire(peer.connect(PREFIX + code, { reliable: true })));
+  }
+}
+function wire(conn) {
+  net.conn = conn;
+  conn.on("open", () => send({ type: "hello", name: myName(), artists }));
+  conn.on("data", onMessage);
+  conn.on("close", () => { leaveRoom(); resetBoard(); status("Your friend left."); });
+}
+async function onMessage(m) {
+  if (!net || !m || typeof m !== "object") return;
+  if (m.type === "hello") {
+    net.them = String(m.name).slice(0, 16); net.theirs = cleanArtists(m.artists);
+    showLobby(); sendSettings();
+    $("start").hidden = net.role !== "host"; $("start").textContent = "Start match";
+  } else if (m.type === "settings" && net.role === "guest") {
+    $("duel").value = m.duel; $("pool").value = m.pool; $("target").value = m.target;
+    $("targetBox").hidden = m.duel === "lives" || m.duel === "blitz"; showSteps();
+  } else if (m.type === "prepare" && net.role === "guest" && Number.isInteger(m.track?.id)) {
+    pool = m.pool; net.scores = m.scores; net.lives = m.lives; net.mode = String(m.mode); net.playing = true; net.n = m.n;
+    if (net.mode === "blitz") matchClock(Number(m.left)); else { clearInterval(timerId); $("timer").textContent = ""; }
+    status("Loading song...");
+    try { await loadClip(m.track.id); net.next = m.track; send({ type: "ready", n: m.n }); }
+    catch (e) { status(e.message); }
+  } else if (m.type === "ready" && net.role === "host" && m.n === net.n) {
+    net.ready[1] = true; go();
+  } else if (m.type === "go" && net.role === "guest") {
+    begin(net.next);
+  } else if (m.type === "answer" && net.role === "host" && m.n === net.n) {
+    judge(1, !!m.right, Number(m.ms), Number(m.step) || 0);
+  } else if (m.type === "hurry" && net.role === "guest" && m.n === net.n) {
+    hurry();
+  } else if (m.type === "result" && net.role === "guest") {
+    showResult(m);
+  }
+}
+async function startMatch() {
+  if (!net || !net.conn) return;
+  status("Finding songs on Apple Music...");
+  try {
+    const seen = new Set();
+    const both = [...artists, ...net.theirs].filter(a => !seen.has(a.id) && seen.add(a.id));
+    pool = both.length ? await artistPool(both, $("pool").value) : await classicPool();
+    if (!pool.length) throw new Error("No songs matched. Try different settings.");
+  } catch (e) { return status(e.message); }
+  queue = shuffle([...pool]); net.scores = [0, 0]; net.lives = [3, 3]; net.playing = true; net.target = +$("target").value;
+  net.mode = $("duel").value;
+  if (net.mode === "blitz") { net.ends = Date.now() + 90000; matchClock(90000); } else { clearInterval(timerId); $("timer").textContent = ""; }
+  prepare();
+}
+async function prepare() {
+  if (!queue.length) queue = shuffle([...pool]);
+  const track = queue.pop();
+  net.n++; net.next = track; net.ready = [false, false]; net.answers = [null, null]; net.decided = false;
+  send({ type: "prepare", n: net.n, track, pool, scores: net.scores, lives: net.lives, mode: net.mode, left: net.ends - Date.now() });
+  status("Loading song...");
+  try { await loadClip(track.id); net.ready[0] = true; go(); }
+  catch (e) { status(e.message); }
+}
+function go() {
+  if (!net.ready[0] || !net.ready[1]) return;
+  send({ type: "go" }); begin(net.next);
+}
+function begin(track) { run = { rule: "duel" }; freshRound(track); status("Go!"); }
+function report(right) {
+  const ms = performance.now() - round.started, step = round.step;
+  if (net.role === "host") judge(0, right, ms, step); else send({ type: "answer", n: net.n, right, ms, step });
+}
+function hurry() { if (round && !round.done) status("Your friend got it. You have 20 seconds to get it on a shorter clip!"); }
+function judge(who, right, ms, step) {
+  if (net.decided || net.answers[who]) return;
+  net.answers[who] = { right, ms, step };
+  if (net.answers[0] && net.answers[1]) return decide();
+  if (!right || net.pending) return;
+  if (net.mode === "sniper") { // the other player may still win with a shorter clip
+    if (who === 0) send({ type: "hurry", n: net.n }); else hurry();
+    net.pending = setTimeout(decide, 20000);
+  } else net.pending = setTimeout(decide, 700); // lets a slower connection report an earlier answer
+}
+function decide() {
+  clearTimeout(net.pending); net.pending = null;
+  if (net.decided) return;
+  net.decided = true;
+  const [a, b] = net.answers;
+  const beats = (x, y) => net.mode === "sniper" && x.step !== y.step ? x.step < y.step : x.ms <= y.ms;
+  let winner = -1;
+  if (a?.right && (!b?.right || beats(a, b))) winner = 0;
+  else if (b?.right) winner = 1;
+  if (winner >= 0) net.scores[winner]++;
+  if (net.mode === "lives") {
+    if (winner >= 0) net.lives[1 - winner]--; else net.lives = net.lives.map(n => n - 1);
+  }
+  const over = net.mode === "lives" ? net.lives.some(n => n <= 0)
+    : net.mode === "blitz" ? Date.now() >= net.ends
+    : net.scores.some(n => n >= net.target);
+  const [x, y] = net.mode === "lives" ? net.lives : net.scores;
+  const result = { type: "result", winner, scores: net.scores, lives: net.lives, over, champion: x === y ? -1 : x > y ? 0 : 1 };
+  send(result); showResult(result);
+}
+function showResult(r) {
+  net.scores = r.scores; net.lives = r.lives; round.done = true; stopClip(); showScore(); status("");
+  const mine = net.role === "host" ? 0 : 1;
+  if (r.winner === mine) { confetti(); replay($("score"), "bump"); } else replay($("game"), "shake");
+  let heading = r.winner < 0 ? "Nobody got it." : r.winner === mine ? "You got the point!" : `${net.them} got the point.`;
+  if (r.over) {
+    clearInterval(timerId); $("timer").textContent = "";
+    heading += r.champion < 0 ? " The match is a draw." : r.champion === mine ? " You win the match!" : ` ${net.them} wins the match.`;
+  }
+  showReveal(heading, r.over ? "Rematch" : "Next round", net.role === "host" ? (r.over ? startMatch : prepare) : null);
+}
+
+/* ---------- Setup controls ---------- */
+function showChips() {
+  $("chips").innerHTML = artists.map(a => `<span class="chip">${esc(a.name)}<button data-id="${Number(a.id)}" aria-label="Remove">×</button></span>`).join("");
+}
+$("chips").onclick = e => {
+  if (!e.target.dataset.id) return;
+  artists = artists.filter(a => a.id !== +e.target.dataset.id); save("apple_artists", artists); showChips(); if (tab === "custom") resetBoard();
+  send({ type: "hello", name: myName(), artists });
+};
+async function findArtist() {
+  const q = $("artistQuery").value.trim();
+  if (!q) return;
+  try {
+    const res = await itunes("search", { term: q, media: "music", entity: "musicArtist", limit: 5 });
+    $("artistResults").innerHTML = res.length ? "" : "No artist found.";
+    for (const r of res) {
+      const a = { id: r.artistId, name: r.artistName };
+      const b = document.createElement("button");
+      b.textContent = `+ ${a.name}${r.primaryGenreName ? " (" + r.primaryGenreName + ")" : ""}`;
+      b.onclick = () => {
+        if (artists.length < 10 && !artists.some(x => x.id === a.id)) artists.push({ id: a.id, name: a.name });
+        save("apple_artists", artists); showChips(); if (tab === "custom") resetBoard(); $("artistResults").innerHTML = ""; $("artistQuery").value = "";
+        send({ type: "hello", name: myName(), artists });
+      };
+      $("artistResults").appendChild(b);
+    }
+  } catch (e) { status(e.message); }
+}
+$("artistSearch").onclick = findArtist;
+$("artistQuery").onkeydown = e => { if (e.key === "Enter") findArtist(); };
+
+function setTab(name) {
+  tab = name;
+  for (const b of $("tabs").children) b.classList.toggle("on", b.dataset.tab === name);
+  $("classicOpts").hidden = $("langBox").hidden = $("diffs").hidden = name === "custom";
+  $("customOpts").hidden = name === "classic";
+  $("friendOpts").hidden = name !== "friend";
+  $("ruleRow").hidden = name === "friend";
+  $("start").hidden = !(net && net.conn && net.role === "host");
+}
+$("tabs").onclick = e => {
+  const name = e.target.dataset.tab;
+  if (!name) return;
+  if (net && name === "classic") leaveRoom();
+  setTab(name); resetBoard();
+};
+$("start").onclick = startMatch;
+const HUES = [230, 135, 48, 28, 5, 272];
+$("diffs").innerHTML = DIFFS.map((d, i) => `<button data-i="${i}" style="--h:${HUES[i]}" class="${i ? "" : "on"}">${i ? d : "Any"}</button>`).join("");
+$("diffs").onclick = e => {
+  if (e.target.dataset.i === undefined) return;
+  $("difficulty").selectedIndex = +e.target.dataset.i;
+  for (const b of $("diffs").children) b.classList.toggle("on", b === e.target);
+  resetBoard();
+};
+for (const id of ["genre", "era", "language", "rule", "pool"]) $(id).onchange = () => { resetBoard(); sendSettings(); };
+$("target").onchange = sendSettings;
+$("duel").onchange = () => { $("targetBox").hidden = ["lives", "blitz"].includes($("duel").value); resetBoard(); showSteps(); sendSettings(); };
+$("host").onclick = () => openRoom("host", Math.random().toString(36).slice(2, 8).padEnd(6, "x").toUpperCase());
+$("join").onclick = () => {
+  const code = $("code").value.trim().toUpperCase();
+  code.length === 6 ? openRoom("guest", code) : status("Room codes have 6 characters.");
+};
+$("volume").value = load("volume", 0.8);
+$("volume").oninput = () => { save("volume", +$("volume").value); if (gain) gain.gain.value = +$("volume").value; if (fallback) fallback.volume = +$("volume").value; };
+document.body.classList.toggle("light", load("light", false));
+$("theme").onclick = () => save("light", document.body.classList.toggle("light"));
+showChips();
+
+let challenge = Number(new URLSearchParams(location.search).get("song"));
+document.addEventListener("securitypolicyviolation", e => {
+  if (/apple/.test(e.blockedURI)) setTimeout(() => status("This preview window blocks the music service. Download the file and open it in Chrome."), 100);
+});
+showSteps();
+if (challenge) status("A friend challenged you. Press play.");
+</script>
+</body>
+</html>
