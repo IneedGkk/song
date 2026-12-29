@@ -185,7 +185,7 @@ a{color:var(--accent)}
 </aside>
 </div>
 
-<script src="https://cdn.jsdelivr.net/npm/peerjs@1.5.4/dist/peerjs.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/mqtt@5.18.1/dist/mqtt.min.js"></script>
 <script>
 "use strict";
 const $ = id => document.getElementById(id);
@@ -494,7 +494,8 @@ async function showReveal(heading, buttonText, onNext) {
   const track = round.track, box = $("reveal");
   box.hidden = false;
   box.innerHTML = `<h3>${esc(heading)}</h3><div class="reveal"><img alt=""><div><strong>${esc(track.title)}</strong><br>${esc(track.artist)}<br>
-    <a target="_blank" rel="noopener" href="${esc(known.get(track.id)?.trackViewUrl || "https://music.apple.com")}">Listen on Apple Music</a></div></div>
+    <a target="_blank" rel="noopener" href="${esc(known.get(track.id)?.trackViewUrl || "https://music.apple.com")}">Listen on Apple Music</a><br>
+    <a target="_blank" rel="noopener" href="https://open.spotify.com/search/${encodeURIComponent(track.title + " " + track.artist)}">Open in Spotify</a></div></div>
     <div class="row">${onNext ? `<button class="primary" id="next">${esc(buttonText)}</button>` : ""}<button id="full">Hear preview</button><button id="share">Challenge a friend</button></div>`;
   if (onNext) $("next").onclick = () => { status(""); onNext(); };
   $("full").onclick = () => playClip(30);
@@ -618,6 +619,56 @@ $("play").onclick = async () => {
 
 /* ---------- Play with a friend (PeerJS connects the two browsers) ---------- */
 const PREFIX = "blip-game-";
+const VERSION = "v7"; // both players need the same one
+// Messages go through a public relay server, so it works on mobile data and across networks.
+// Anyone could read that server's traffic, so use a nickname.
+const RELAY = "wss://broker.emqx.io:8084/mqtt";
+class Peer {
+  constructor(id) {
+    this.id = id || PREFIX + "guest-" + Math.random().toString(36).slice(2, 12);
+    this.handlers = {}; this.conns = {}; this.open = false; this.destroyed = false; this.disconnected = false;
+    this.client = mqtt.connect(RELAY, { reconnectPeriod: 2000, connectTimeout: 8000 });
+    this.client.on("connect", () => this.client.subscribe("blipgame/" + this.id, err => {
+      if (err || this.open) return;
+      this.open = true; this.emit("open");
+    }));
+    this.client.on("error", () => this.emit("error", { type: "relay server unreachable" }));
+    this.client.on("message", (topic, bytes) => {
+      let m;
+      try { m = JSON.parse(bytes.toString()); } catch { return; }
+      if (!m || typeof m.from !== "string" || typeof m.cid !== "string") return;
+      if (m.k === "c") { // someone wants to connect
+        const c = this.link(m.from, m.cid); c.open = true;
+        this.emit("connection", c); return this.post(m.from, m.cid, "o");
+      }
+      const c = this.conns[m.cid];
+      if (!c) return;
+      if (m.k === "o") { c.open = true; c.emit("open"); }
+      else if (m.k === "x") { c.open = false; c.emit("close"); }
+      else if (m.k === "d") c.emit("data", m.d);
+    });
+  }
+  emit(name, arg) { this.handlers[name]?.(arg); }
+  on(name, fn) { this.handlers[name] = fn; }
+  post(to, cid, k, d) { if (!this.destroyed) this.client.publish("blipgame/" + to, JSON.stringify({ from: this.id, cid, k, d })); }
+  link(to, cid) {
+    const peer = this, c = {
+      open: false, handlers: {},
+      emit(name, arg) { this.handlers[name]?.(arg); },
+      on(name, fn) { this.handlers[name] = fn; },
+      send(d) { peer.post(to, cid, "d", d); },
+      close() { if (!this.open) return; this.open = false; peer.post(to, cid, "x"); this.emit("close"); },
+    };
+    return (this.conns[cid] = c);
+  }
+  connect(to) {
+    const cid = Math.random().toString(36).slice(2);
+    const c = this.link(to, cid); this.post(to, cid, "c");
+    return c;
+  }
+  reconnect() {} // the relay library reconnects by itself
+  destroy() { this.destroyed = true; this.client.end(); }
+}
 const send = msg => net && net.conn && net.conn.open && net.conn.send(msg);
 const myName = () => $("nick").value.trim() || "Player";
 const cleanArtists = a => (Array.isArray(a) ? a : []).slice(0, 10).filter(x => Number.isInteger(x?.id)).map(x => ({ id: x.id, name: String(x.name).slice(0, 60) }));
@@ -647,12 +698,12 @@ function leaveRoom() {
   $("lobby").textContent = ""; $("leave").hidden = true; $("start").hidden = tab === "friend";
 }
 function openRoom(role, code) {
-  if (!window.Peer) return status("The multiplayer library did not load. Refresh the page.");
+  if (!window.mqtt) return status("The multiplayer library did not load. Refresh the page.");
   unlockAudio(); leaveRoom(); clearInterval(timerId); resetBoard();
   net = { role, code, me: myName(), them: "Friend", theirs: [], scores: [0, 0], lives: [3, 3], mode: "race",
-    playing: false, n: 0, conn: null, seen: 0, tried: 0, fails: 0, away: false };
+    playing: false, n: 0, since: Date.now(), helloed: false, conn: null, seen: 0, tried: 0, fails: 0, away: false };
   lockSettings(role === "guest"); $("leave").hidden = false;
-  $("lobby").textContent = role === "host" ? `Room code: ${code}. Send it to your friend and wait.` : "Joining...";
+  $("lobby").textContent = role === "host" ? `Room code: ${code}. Send it to your friend and wait. (${VERSION})` : `Joining... (${VERSION})`;
   makePeer();
   beat = setInterval(keepLink, 2000);
 }
@@ -694,6 +745,7 @@ function wire(conn) {
     }
     if (net.conn !== conn) return;
     net.seen = Date.now();
+    if (net.role === "host" && m.type === "hello") sendHello();
     if (net.away) { net.away = false; status(""); }
     onMessage(m);
   });
@@ -707,6 +759,12 @@ function keepLink() {
   if (!net) return;
   if (net.peer.destroyed) return makePeer();
   if (net.peer.disconnected) return net.peer.reconnect();
+  if (net.role === "guest" && !net.helloed) {
+    const waited = Date.now() - net.since;
+    if (!net.peer.open && waited > 10000) status("Can't reach the relay server. Check your internet, or try another network.");
+    else if (net.peer.open && waited > 12000) status(`No answer from room ${net.code.trim()}. Check the code, and ask the host to refresh and keep the game open (${VERSION}).`);
+    if (linkAlive()) sendHello(); // the host's reply may have been lost
+  }
   if (net.role === "guest" && !linkAlive() && net.peer.open && Date.now() - net.tried > 6000) return connect();
   send({ type: "ping", begun: net.begun, shown: net.shown });
   if (net.role === "guest" && net.myAnswer?.n === net.n && net.shown !== net.n) send(net.myAnswer);
@@ -740,6 +798,8 @@ async function onMessage(m) {
     if (!net.decided && m.begun !== net.n) sendRound();
     else if (net.decided && net.last?.n === net.n && m.begun === net.n && m.shown !== net.n) send(net.last);
   } else if (m.type === "hello") {
+    if (!net.helloed && net.role === "guest") status("");
+    net.helloed = true;
     net.them = String(m.name).slice(0, 16); net.theirs = cleanArtists(m.artists);
     showLobby(); sendSettings();
     $("start").hidden = net.role !== "host"; $("start").textContent = "Start match";
