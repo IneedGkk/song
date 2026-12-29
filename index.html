@@ -129,7 +129,7 @@ a{color:var(--accent)}
     </div>
     <p class="mute" style="margin:8px 0 0">Add artists below (each player can add their own). With none, the host's genre and era are used.</p>
     <div id="lobby" class="mute"></div>
-    <div class="row"><button id="start" class="primary grow" hidden>Start match</button></div>
+    <div class="row"><button id="start" class="primary grow" hidden>Start match</button><button id="leave" hidden>Leave room</button></div>
   </div>
 
   <div id="customOpts" class="panel" hidden>
@@ -327,9 +327,17 @@ async function artistPool(list, which) {
 /* ---------- Audio ---------- */
 let ctx, gain, buffer, source, fallback, stopTimer;
 function unlockAudio() {
-  if (!ctx) { ctx = new (window.AudioContext || window.webkitAudioContext)(); gain = ctx.createGain(); gain.connect(ctx.destination); }
-  ctx.resume();
+  if (!ctx || ctx.state === "closed") { ctx = new (window.AudioContext || window.webkitAudioContext)(); gain = ctx.createGain(); gain.connect(ctx.destination); }
+  wakeAudio();
   gain.gain.value = +$("volume").value;
+}
+// iPhones mute web audio in silent mode and keep it asleep until the screen is tapped
+function wakeAudio() {
+  try { if (navigator.audioSession) navigator.audioSession.type = "playback"; } catch {}
+  if (!ctx) return;
+  if (ctx.state !== "running") ctx.resume().catch(() => {});
+  const tick = ctx.createBufferSource(); // a silent blip played during a tap unlocks sound
+  tick.buffer = ctx.createBuffer(1, 1, 22050); tick.connect(ctx.destination); tick.start(0);
 }
 async function loadClip(id) {
   const t = await getTrack(id);
@@ -340,7 +348,7 @@ async function loadClip(id) {
     const abort = new AbortController(), timer = setTimeout(() => abort.abort(), 8000);
     const bytes = await (await fetch(t.previewUrl, { signal: abort.signal })).arrayBuffer();
     clearTimeout(timer);
-    decoded = await ctx.decodeAudioData(bytes);
+    decoded = await Promise.race([ctx.decodeAudioData(bytes), new Promise((_, no) => setTimeout(() => no(new Error("slow")), 5000))]);
   } catch {}
   if (mine !== gen) return t;
   stopClip(); buffer = decoded;
@@ -369,7 +377,9 @@ function playClip(seconds) {
     let i = 0; while (i < data.length && Math.abs(data[i]) < 0.02) i++;
     const offset = i < data.length ? i / buffer.sampleRate : 0;
     source = ctx.createBufferSource(); source.buffer = buffer; source.connect(gain);
-    source.start(0, offset, seconds);
+    const node = source, begin = () => { if (source === node) node.start(0, offset, seconds); };
+    // if the phone put audio to sleep, wait for it to wake or the short clip is lost
+    if (ctx.state === "running") begin(); else ctx.resume().then(begin, begin);
   } else if (fallback) {
     fallback.volume = +$("volume").value; fallback.currentTime = 0; fallback.play();
     stopTimer = setTimeout(() => fallback.pause(), seconds * 1000);
@@ -624,57 +634,151 @@ function matchClock(left) { // countdown for blitz
   const tick = () => { const s = Math.ceil((ends - Date.now()) / 1000); $("timer").textContent = s > 0 ? s + "s" : "Last round"; };
   tick(); timerId = setInterval(tick, 250);
 }
-function leaveRoom() { lockSettings(false); if (net) { net.peer.destroy(); net = null; } $("lobby").textContent = ""; $("start").hidden = tab === "friend"; }
+const TOKEN = (() => { // lets the host recognise the same friend when they come back
+  try { return sessionStorage.blip_token ||= Math.random().toString(36).slice(2); } catch { return Math.random().toString(36).slice(2); }
+})();
+let beat = null;
+const linkAlive = () => !!(net && net.conn && net.conn.open && Date.now() - net.seen < 7000);
+const sendHello = () => send({ type: "hello", name: myName(), artists, token: TOKEN });
+
+function leaveRoom() {
+  lockSettings(false); clearInterval(beat);
+  if (net) { send({ type: "bye" }); clearTimeout(net.pending); const p = net.peer; net = null; setTimeout(() => p.destroy(), 200); }
+  $("lobby").textContent = ""; $("leave").hidden = true; $("start").hidden = tab === "friend";
+}
 function openRoom(role, code) {
   if (!window.Peer) return status("The multiplayer library did not load. Refresh the page.");
   unlockAudio(); leaveRoom(); clearInterval(timerId); resetBoard();
-  const peer = role === "host" ? new Peer(PREFIX + code) : new Peer();
-  net = { peer, role, me: myName(), them: "Friend", theirs: [], scores: [0, 0], lives: [3, 3], mode: "race", playing: false, n: 0 };
-  lockSettings(role === "guest");
-  peer.on("error", e => status("Connection problem: " + e.type + ". Try a new room."));
-  if (role === "host") {
-    $("lobby").textContent = `Room code: ${code}. Send it to your friend and wait.`;
-    peer.on("connection", c => { if (net.conn) return c.close(); wire(c); });
-  } else {
-    $("lobby").textContent = "Joining...";
-    peer.on("open", () => wire(peer.connect(PREFIX + code, { reliable: true })));
-  }
+  net = { role, code, me: myName(), them: "Friend", theirs: [], scores: [0, 0], lives: [3, 3], mode: "race",
+    playing: false, n: 0, conn: null, seen: 0, tried: 0, fails: 0, away: false };
+  lockSettings(role === "guest"); $("leave").hidden = false;
+  $("lobby").textContent = role === "host" ? `Room code: ${code}. Send it to your friend and wait.` : "Joining...";
+  makePeer();
+  beat = setInterval(keepLink, 2000);
+}
+function makePeer() {
+  const peer = net.role === "host" ? new Peer(PREFIX + net.code) : new Peer();
+  net.peer = peer;
+  const current = () => net && net.peer === peer;
+  peer.on("open", () => { if (current() && net.role === "guest") connect(); });
+  peer.on("connection", c => { if (current() && net.role === "host") wire(c); });
+  peer.on("disconnected", () => setTimeout(() => { if (current() && peer.disconnected && !peer.destroyed) peer.reconnect(); }, 1000));
+  peer.on("error", e => {
+    if (!current()) return;
+    if (e.type === "peer-unavailable") status("Can't reach the room yet, still trying. Check the code and ask your friend to open the game.");
+    else if (e.type !== "unavailable-id") status("Connection problem (" + e.type + "). Still trying...");
+  });
+}
+function connect() {
+  net.tried = Date.now();
+  if (net.conn) net.conn.close();
+  net.conn = null;
+  wire(net.peer.connect(PREFIX + net.code, { reliable: true }));
 }
 function wire(conn) {
-  net.conn = conn;
-  conn.on("open", () => send({ type: "hello", name: myName(), artists }));
-  conn.on("data", onMessage);
-  conn.on("close", () => { leaveRoom(); resetBoard(); status("Your friend left."); });
+  if (net.role === "guest") {
+    net.conn = conn;
+    conn.on("open", () => { if (net && net.conn === conn) { net.seen = Date.now(); sendHello(); status(""); } });
+  }
+  conn.on("data", m => {
+    if (!net || !m || typeof m !== "object") return;
+    if (net.role === "host" && net.conn !== conn) { // a new or returning connection has to say hello first
+      if (m.type !== "hello") return;
+      const sameFriend = !net.token || m.token === net.token;
+      if (!sameFriend && linkAlive()) return conn.close(); // the room is full
+      const old = net.conn;
+      net.token = m.token; net.conn = conn; net.seen = Date.now();
+      if (old) old.close();
+      onMessage(m); sendHello(); status("");
+      return resync();
+    }
+    if (net.conn !== conn) return;
+    net.seen = Date.now();
+    if (net.away) { net.away = false; status(""); }
+    onMessage(m);
+  });
+  conn.on("close", () => {
+    if (!net || net.conn !== conn) return;
+    net.conn = null; status("Connection lost. Reconnecting...");
+  });
+}
+// runs every 2 seconds: repair the connection and unstick a round that never started
+function keepLink() {
+  if (!net) return;
+  if (net.peer.destroyed) return makePeer();
+  if (net.peer.disconnected) return net.peer.reconnect();
+  if (net.role === "guest" && !linkAlive() && net.peer.open && Date.now() - net.tried > 6000) return connect();
+  send({ type: "ping", begun: net.begun, shown: net.shown });
+  if (net.role === "guest" && net.myAnswer?.n === net.n && net.shown !== net.n) send(net.myAnswer);
+  if (net.role !== "host" || !net.seen) return;
+  if (!linkAlive()) { net.away = true; return status("Your friend is away. Waiting for them to come back..."); }
+  if (net.playing && !net.decided && !net.started && Date.now() - net.sentAt > 9000) {
+    if (net.resent) return prepare(); // still nothing: try another song
+    net.resent = true; sendRound();
+  }
+}
+function resync() { // bring a returning friend up to date
+  if (!net.playing) return;
+  if (!net.decided) sendRound();
+  else if (net.last) send(net.last);
+}
+for (const type of ["touchend", "click"]) document.addEventListener(type, () => { if (ctx && ctx.state !== "running") wakeAudio(); }, true);
+document.addEventListener("visibilitychange", () => {
+  if (document.hidden) return;
+  if (ctx) ctx.resume();
+  if (net) { if (net.seen) net.seen = Date.now() - 4000; keepLink(); }
+});
+const https = u => (/^https:\/\//.test(u) ? String(u) : "");
+function songInfo(id) { // everything the friend needs, so their phone does not have to ask Apple
+  const t = known.get(id) || {};
+  const info = { kind: "song", trackId: id };
+  for (const k of ["trackName", "artistName", "collectionName", "previewUrl", "artworkUrl60", "artworkUrl100", "trackViewUrl"]) info[k] = t[k] || "";
+  return info;
 }
 async function onMessage(m) {
-  if (!net || !m || typeof m !== "object") return;
-  if (m.type === "hello") {
+  if (m.type === "ping" && net.role === "host" && net.playing && net.started) {
+    if (!net.decided && m.begun !== net.n) sendRound();
+    else if (net.decided && net.last?.n === net.n && m.begun === net.n && m.shown !== net.n) send(net.last);
+  } else if (m.type === "hello") {
     net.them = String(m.name).slice(0, 16); net.theirs = cleanArtists(m.artists);
     showLobby(); sendSettings();
     $("start").hidden = net.role !== "host"; $("start").textContent = "Start match";
+  } else if (m.type === "bye") {
+    leaveRoom(); resetBoard(); status("Your friend left the room.");
   } else if (m.type === "settings" && net.role === "guest") {
     $("duel").value = m.duel; $("pool").value = m.pool; $("target").value = m.target;
     $("targetBox").hidden = m.duel === "lives" || m.duel === "blitz"; showSteps();
   } else if (m.type === "prepare" && net.role === "guest" && Number.isInteger(m.track?.id)) {
-    pool = m.pool; net.scores = m.scores; net.lives = m.lives; net.mode = String(m.mode); net.playing = true; net.n = m.n;
+    pool = m.pool; net.playing = true;
+    if (net.begun === m.n) { if (net.myAnswer?.n === m.n) send(net.myAnswer); return; }
+    if (net.loaded === m.n) return send({ type: "ready", n: m.n });
+    if (net.loading === m.n) return;
+    net.scores = m.scores; net.lives = m.lives; net.mode = String(m.mode); net.n = net.loading = m.n;
     if (net.mode === "blitz") matchClock(Number(m.left)); else { clearInterval(timerId); $("timer").textContent = ""; }
     status("Loading song...");
-    try { await loadClip(m.track.id); net.next = m.track; send({ type: "ready", n: m.n }); }
-    catch (e) { status(e.message); }
+    const info = { ...m.info, previewUrl: https(m.info?.previewUrl), trackViewUrl: https(m.info?.trackViewUrl) };
+    if (info.previewUrl) known.set(m.track.id, info);
+    try {
+      await loadClip(m.track.id);
+      if (!net || net.n !== m.n) return;
+      net.next = m.track; net.loaded = m.n; send({ type: "ready", n: m.n });
+    } catch (e) { status(e.message); if (net) { net.loading = 0; send({ type: "failed", n: m.n }); } }
   } else if (m.type === "ready" && net.role === "host" && m.n === net.n) {
     net.ready[1] = true; go();
-  } else if (m.type === "go" && net.role === "guest") {
-    begin(net.next);
+  } else if (m.type === "failed" && net.role === "host" && m.n === net.n && !net.started) {
+    retrySong("Your friend's phone could not load the song.");
+  } else if (m.type === "go" && net.role === "guest" && net.loaded === m.n && net.begun !== m.n) {
+    net.begun = m.n; begin(net.next);
   } else if (m.type === "answer" && net.role === "host" && m.n === net.n) {
     judge(1, !!m.right, Number(m.ms), Number(m.step) || 0);
   } else if (m.type === "hurry" && net.role === "guest" && m.n === net.n) {
     hurry();
-  } else if (m.type === "result" && net.role === "guest") {
-    showResult(m);
+  } else if (m.type === "result" && net.role === "guest" && m.n === net.begun && net.shown !== m.n && round) {
+    net.shown = m.n; showResult(m);
   }
 }
 async function startMatch() {
-  if (!net || !net.conn) return;
+  if (!linkAlive()) return status("Waiting for your friend to reconnect...");
   status("Finding songs on Apple Music...");
   try {
     const seen = new Set();
@@ -689,21 +793,38 @@ async function startMatch() {
 }
 async function prepare() {
   if (!queue.length) queue = shuffle([...pool]);
-  const track = queue.pop();
-  net.n++; net.next = track; net.ready = [false, false]; net.answers = [null, null]; net.decided = false;
-  send({ type: "prepare", n: net.n, track, pool, scores: net.scores, lives: net.lives, mode: net.mode, left: net.ends - Date.now() });
+  const track = queue.pop(), n = ++net.n;
+  net.next = track; net.ready = [false, false]; net.answers = [null, null];
+  net.decided = net.started = net.resent = false;
   status("Loading song...");
-  try { await loadClip(track.id); net.ready[0] = true; go(); }
-  catch (e) { status(e.message); }
+  try {
+    await getTrack(track.id);
+    if (!net || net.n !== n) return;
+    sendRound();
+    await loadClip(track.id);
+    if (!net || net.n !== n) return;
+    net.ready[0] = true; go();
+  } catch (e) { if (net && net.n === n) retrySong(e.message); }
+}
+function retrySong(why) {
+  if (++net.fails > 3) { net.fails = 0; net.decided = true; net.playing = false; $("start").hidden = false; return status(why + " Press Start match to try again."); }
+  prepare();
+}
+function sendRound() {
+  net.sentAt = Date.now();
+  send({ type: "prepare", n: net.n, track: net.next, info: songInfo(net.next.id), pool, scores: net.scores, lives: net.lives, mode: net.mode, left: net.ends - Date.now() });
 }
 function go() {
   if (!net.ready[0] || !net.ready[1]) return;
-  send({ type: "go" }); begin(net.next);
+  send({ type: "go", n: net.n });
+  if (net.started) return;
+  net.started = true; net.fails = 0; begin(net.next);
 }
 function begin(track) { run = { rule: "duel" }; freshRound(track); status("Go!"); }
 function report(right) {
   const ms = performance.now() - round.started, step = round.step;
-  if (net.role === "host") judge(0, right, ms, step); else send({ type: "answer", n: net.n, right, ms, step });
+  if (net.role === "host") judge(0, right, ms, step);
+  else { net.myAnswer = { type: "answer", n: net.n, right, ms, step }; send(net.myAnswer); }
 }
 function hurry() { if (round && !round.done) status("Your friend got it. You have 20 seconds to get it on a shorter clip!"); }
 function judge(who, right, ms, step) {
@@ -733,8 +854,8 @@ function decide() {
     : net.mode === "blitz" ? Date.now() >= net.ends
     : net.scores.some(n => n >= net.target);
   const [x, y] = net.mode === "lives" ? net.lives : net.scores;
-  const result = { type: "result", winner, scores: net.scores, lives: net.lives, over, champion: x === y ? -1 : x > y ? 0 : 1 };
-  send(result); showResult(result);
+  const result = { type: "result", n: net.n, winner, scores: net.scores, lives: net.lives, over, champion: x === y ? -1 : x > y ? 0 : 1 };
+  net.last = result; send(result); showResult(result);
 }
 function showResult(r) {
   net.scores = r.scores; net.lives = r.lives; round.done = true; stopClip(); showScore(); status("");
@@ -755,7 +876,7 @@ function showChips() {
 $("chips").onclick = e => {
   if (!e.target.dataset.id) return;
   artists = artists.filter(a => a.id !== +e.target.dataset.id); save("apple_artists", artists); showChips(); if (tab === "custom") resetBoard();
-  send({ type: "hello", name: myName(), artists });
+  sendHello();
 };
 async function findArtist() {
   const q = $("artistQuery").value.trim();
@@ -770,7 +891,7 @@ async function findArtist() {
       b.onclick = () => {
         if (artists.length < 10 && !artists.some(x => x.id === a.id)) artists.push({ id: a.id, name: a.name });
         save("apple_artists", artists); showChips(); if (tab === "custom") resetBoard(); $("artistResults").innerHTML = ""; $("artistQuery").value = "";
-        send({ type: "hello", name: myName(), artists });
+        sendHello();
       };
       $("artistResults").appendChild(b);
     }
@@ -795,6 +916,7 @@ $("tabs").onclick = e => {
   setTab(name); resetBoard();
 };
 $("start").onclick = startMatch;
+$("leave").onclick = () => { leaveRoom(); resetBoard(); };
 const HUES = [230, 135, 48, 28, 5, 272];
 $("diffs").innerHTML = DIFFS.map((d, i) => `<button data-i="${i}" style="--h:${HUES[i]}" class="${i ? "" : "on"}">${i ? d : "Any"}</button>`).join("");
 $("diffs").onclick = e => {
